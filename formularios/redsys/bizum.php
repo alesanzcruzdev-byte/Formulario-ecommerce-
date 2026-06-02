@@ -323,6 +323,40 @@ requireAccesoFormulario($pdo);
                         </section>
 
                     </div>
+
+                    <aside class="redsys-side">
+                        <section class="form-card redsys-section sticky-panel">
+                            <div class="section-card-header">
+                                <h2>Vista previa</h2>
+                                <p>Parametros preparados antes de firmar.</p>
+                            </div>
+
+                            <div class="preview-meta preview-meta-3">
+                                <div>
+                                    <span>Entorno</span>
+                                    <strong id="preview_entorno">SIS-T</strong>
+                                </div>
+
+                                <div>
+                                    <span>Firma</span>
+                                    <strong id="preview_signature">SHA256</strong>
+                                </div>
+
+                                <div>
+                                    <span>Flujo</span>
+                                    <strong id="preview_flujo">REST</strong>
+                                </div>
+                            </div>
+
+                            <h3 class="preview-title">MerchantParameters</h3>
+                            <pre id="merchant_preview" class="json-preview">{}</pre>
+
+                            <div class="form-help-box">
+                                <strong>Nota:</strong>
+                                la contrasena no se muestra aqui; solo se usa en el envio para generar la firma.
+                            </div>
+                        </section>
+                    </aside>
                 </div>
 
             </main>

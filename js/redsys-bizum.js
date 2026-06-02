@@ -8,6 +8,10 @@
     const bizumResponseBox = $('#bizumResponseBox');
     const bizumResponse = $('#bizumResponse');
     const signatureHelp = $('#signatureHelp');
+    const merchantPreview = $('#merchant_preview');
+    const previewEntorno = $('#preview_entorno');
+    const previewSignature = $('#preview_signature');
+    const previewFlujo = $('#preview_flujo');
 
     let commerceTemplates = {};
 
@@ -72,64 +76,154 @@
         return signatureType === 'sha512' ? 'SHA512' : 'SHA256';
     }
 
+    function getFlowLabel(flow) {
+        return flow === 'redireccion' ? 'Redireccion' : 'REST';
+    }
+
+    function addIfValue(target, key, value) {
+        if (value !== '') {
+            target[key] = value;
+        }
+    }
+
+    function collectMerchantParameters() {
+        const flow = getSelectedRadioValue('flujo_bizum') || 'rest';
+        const merchantParameters = {
+            Ds_Merchant_MerchantCode: getValue('#ds_merchantCode'),
+            Ds_Merchant_Terminal: getValue('#ds_terminal'),
+            Ds_Merchant_Order: getValue('#order'),
+            Ds_Merchant_Amount: getValue('#amount'),
+            Ds_Merchant_Currency: getValue('#ds_currency'),
+            Ds_Merchant_TransactionType: getValue('#transaction_type'),
+            Ds_Merchant_Bizum_MobileNumber: getValue('#bizum_mobile'),
+            Ds_Merchant_PayMethods: 'z',
+            Ds_Merchant_MerchantURL: getValue('#merchant_url')
+        };
+
+        if (flow === 'redireccion') {
+            addIfValue(merchantParameters, 'Ds_Merchant_ConsumerLanguage', getValue('#consumer_language'));
+            addIfValue(merchantParameters, 'Ds_Merchant_UrlOk', getValue('#url_ok'));
+            addIfValue(merchantParameters, 'Ds_Merchant_UrlKo', getValue('#url_ko'));
+        }
+
+        Object.keys(merchantParameters).forEach((key) => {
+            if (merchantParameters[key] === '') {
+                delete merchantParameters[key];
+            }
+        });
+
+        return merchantParameters;
+    }
+
+    function updatePreview() {
+        const entorno = getSelectedRadioValue('entorno') || 'SIS-T';
+        const signatureType = getSignatureType();
+        const flow = getSelectedRadioValue('flujo_bizum') || 'rest';
+
+        if (previewEntorno) {
+            previewEntorno.textContent = entorno;
+        }
+
+        if (previewSignature) {
+            previewSignature.textContent = getSignatureLabel(signatureType);
+        }
+
+        if (previewFlujo) {
+            previewFlujo.textContent = getFlowLabel(flow);
+        }
+
+        if (merchantPreview) {
+            merchantPreview.textContent = JSON.stringify(collectMerchantParameters(), null, 2);
+        }
+    }
+
     function updateSignatureInfo() {
         const signatureType = getSignatureType();
-        const label = getSignatureLabel(signatureType);
 
         if (signatureHelp) {
             signatureHelp.textContent = signatureType === 'sha512'
                 ? 'Se usará la librería signatureUtils512 para generar la firma SHA512.'
                 : 'Se usará la librería apiRedsys.php para generar la firma SHA256.';
         }
+
+        updatePreview();
     }
 
-    function loadCommerceTemplates() {
-        const entorno = getSelectedRadioValue('entorno');
-        const basePath = getBasePath();
+    async function loadCommerceTemplates() {
+        if (!plantillasContainer) {
+            return;
+        }
 
-        fetch(`${basePath}api/plantillas_comercio.php?env=${encodeURIComponent(entorno)}`)
-            .then(r => r.json())
-            .then(data => {
-                if (data.error) {
-                    plantillasContainer.innerHTML = `<p class="field-hint" style="color: red;">${escapeHtml(data.error)}</p>`;
-                    return;
-                }
-
-                commerceTemplates = data.plantillas || {};
-
-                if (Object.keys(commerceTemplates).length === 0) {
-                    plantillasContainer.innerHTML = '<p class="field-hint">No hay plantillas disponibles.</p>';
-                    return;
-                }
-
-                plantillasContainer.innerHTML = Object.entries(commerceTemplates)
-                    .map(([id, template]) => `
-                        <label class="radio-line">
-                            <input type="radio" name="plantilla" value="${escapeHtml(id)}"
-                                data-fuc="${escapeHtml(template.merchant_code)}"
-                                data-terminal="${escapeHtml(template.terminal)}"
-                                data-password="${escapeHtml(template.password)}">
-                            <span>${escapeHtml(template.nombre)}</span>
-                        </label>
-                    `)
-                    .join('');
-
-                $$('input[name="plantilla"]').forEach(input => {
-                    input.addEventListener('change', applyTemplate);
-                });
-            })
-            .catch(err => {
-                console.error('Error cargando plantillas:', err);
-                plantillasContainer.innerHTML = `<p class="field-hint" style="color: red;">Error cargando plantillas.</p>`;
+        try {
+            const response = await fetch(`${getBasePath()}api/plantillas_comercio.php`, {
+                credentials: 'same-origin'
             });
+
+            const data = await response.json();
+
+            if (!data.ok) {
+                throw new Error(data.error || 'No se pudieron cargar las plantillas.');
+            }
+
+            commerceTemplates = {};
+            plantillasContainer.innerHTML = '';
+
+            if (!data.plantillas || data.plantillas.length === 0) {
+                plantillasContainer.innerHTML = '<p class="field-hint">No hay plantillas activas configuradas.</p>';
+                return;
+            }
+
+            data.plantillas.forEach((template, index) => {
+                commerceTemplates[template.codigo] = template;
+
+                const label = document.createElement('label');
+                label.className = 'radio-line';
+
+                label.innerHTML = `
+                    <input type="radio" name="plantilla" value="${escapeHtml(template.codigo)}" ${index === 0 ? 'checked' : ''}>
+                    <span>${escapeHtml(template.nombre)}</span>
+                `;
+
+                plantillasContainer.appendChild(label);
+            });
+
+            const selected = document.querySelector('input[name="plantilla"]:checked');
+
+            if (selected) {
+                applyTemplate(selected.value);
+            }
+
+            $$('input[name="plantilla"]').forEach(input => {
+                input.addEventListener('change', function () {
+                    applyTemplate(this.value);
+                });
+            });
+        } catch (err) {
+            console.error('Error cargando plantillas:', err);
+            plantillasContainer.innerHTML = '<p class="field-hint" style="color: red;">Error cargando plantillas.</p>';
+        }
     }
 
-    function applyTemplate(e) {
-        const selected = e.target;
+    function applyTemplate(templateCode) {
+        const template = commerceTemplates[templateCode];
 
-        setValue('#ds_merchantCode', selected.dataset.fuc);
-        setValue('#ds_terminal', selected.dataset.terminal);
-        setValue('#ds_secret', selected.dataset.password);
+        if (!template) {
+            return;
+        }
+
+        setValue('#ds_merchantCode', template.merchant_code || '');
+        setValue('#ds_terminal', template.terminal || '');
+        setValue('#ds_secret', template.secret_key || '');
+
+        if (template.entorno) {
+            const entornoRadio = document.querySelector(`input[name="entorno"][value="${template.entorno}"]`);
+
+            if (entornoRadio) {
+                entornoRadio.checked = true;
+            }
+        }
+
+        updatePreview();
     }
 
     function hideAllResults() {
@@ -137,6 +231,7 @@
         bizumResponseBox.hidden = true;
         rtpStatus.innerHTML = '';
         bizumResponse.innerHTML = '';
+        updatePreview();
     }
 
     async function verificarRTP() {
@@ -335,6 +430,7 @@
         setValue('#order', generateOrder());
         setValue('#amount', '100');
         $$('input[name="plantilla"]').forEach(i => i.checked = false);
+        updatePreview();
     }
 
     // Event Listeners
@@ -343,7 +439,7 @@
         setValue('#order', generateOrder());
 
         $$('input[name="entorno"]').forEach(radio => {
-            radio.addEventListener('change', loadCommerceTemplates);
+            radio.addEventListener('change', hideAllResults);
         });
 
         $$('input[name="signature_type"]').forEach(radio => {
@@ -352,6 +448,7 @@
 
         $('#btnRenewOrder').addEventListener('click', () => {
             setValue('#order', generateOrder());
+            updatePreview();
         });
 
         $('#btnVerificarRTP').addEventListener('click', verificarRTP);
@@ -372,7 +469,13 @@
             });
         });
 
+        $$('input, select, textarea').forEach((element) => {
+            element.addEventListener('input', updatePreview);
+            element.addEventListener('change', updatePreview);
+        });
+
         updateSignatureInfo();
+        updatePreview();
     });
 
 })();
